@@ -858,24 +858,53 @@ describe('file expiry', () => {
             });
         }
 
+        it('uses the same UTC cron schedule as the Worker trigger', async () => {
+            const { startMaintenanceTimer } = await import('../deploy/server/maintenance.js');
+            const now = () => new Date('2026-01-01T00:00:00Z');
+            const delays = [];
+            const schedule = (fn, ms) => delays.push([fn, ms]);
+            for (const cronExpression of ['0 0 * * 1', '0 0 * * 7', '0 0 * * MON', '0 0 29 2 *']) {
+                startMaintenanceTimer({ cronExpression, now, schedule });
+            }
+            assert.deepEqual(delays.slice(0, 3).map(([, ms]) => ms / 86_400_000), [3, 2, 4]);
+            assert.equal(delays[3][1], 2_147_483_647);
+            delays[3][0]();
+            assert.equal(delays[4][1], 2_147_483_647);
+            assert.equal(startMaintenanceTimer({ cronExpression: '0 0 31 2 *', now, schedule }), null);
+        });
+
         it('runs the Docker timer through the node background entry', async () => {
             const { startMaintenanceTimer } = await import('../deploy/server/maintenance.js');
             const calls = [];
-            let scheduled;
+            const scheduled = [];
             const runOnce = startMaintenanceTimer({
                 runMaintenanceJob: async (env, runtime, options) => {
                     calls.push([env.marker, runtime, options.limit]);
                     return { expiry: { deleted: 0, failed: 0, hasMore: false } };
                 },
                 createEnv: () => ({ marker: 'docker-env', SERVER_RUNTIME: 'pages' }),
-                intervalMinutes: 10,
-                schedule: (fn, ms) => { scheduled = [fn, ms]; },
+                cronExpression: '*/10 * * * *',
+                intervalMinutes: '90',
+                now: () => new Date('2026-01-01T00:00:00.000Z'),
+                schedule: (fn, ms) => { scheduled.push([fn, ms]); },
             });
-            assert.equal(scheduled[1], 10 * 60 * 1000);
-            await scheduled[0]();
+            assert.equal(scheduled[0][1], 10 * 60 * 1000);
+            await scheduled[0][0]();
             await runOnce();
             assert.deepEqual(calls, [['docker-env', 'node', 100], ['docker-env', 'node', 100]]);
-            assert.equal(startMaintenanceTimer({ intervalMinutes: 0, schedule: () => assert.fail('disabled') }), null);
+            const schedule = () => assert.fail('disabled');
+            assert.equal(startMaintenanceTimer({ cronExpression: 'off', intervalMinutes: '90', schedule }), null);
+            assert.equal(startMaintenanceTimer({ intervalMinutes: '0', schedule }), null);
+            startMaintenanceTimer({ intervalMinutes: '90', schedule: (fn, ms) => scheduled.push([fn, ms]) });
+            assert.equal(scheduled.at(-1)[1], 90 * 60_000);
+            for (const env of [{}, { cronExpression: '', intervalMinutes: '' }]) {
+                startMaintenanceTimer({
+                    ...env,
+                    now: () => new Date('2026-01-01T00:07:00Z'),
+                    schedule: (fn, ms) => scheduled.push([fn, ms]),
+                });
+                assert.equal(scheduled.at(-1)[1], 23 * 60_000);
+            }
         });
     });
 });

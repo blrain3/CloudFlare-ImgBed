@@ -1,3 +1,4 @@
+import { listPublicFiles, pickRandomFile } from './publicFiles.js';
 import { KVExpiry, buildExpiryMarkerKey } from './expiry.js';
 import { getExpiresAt } from '../../fileExpiryHelpers.js';
 import { stripSensitiveMetadata } from '../../metadata/metadataSecurity.js';
@@ -5,7 +6,7 @@ import { extractDirectory, queryIndexFiles } from '../queryIndexFiles.js';
 import {
     normalizeChannel, incrementStat, createUploadTrendAccumulator, addUploadTrendPoint, finalizeUploadTrend
 } from '../uploadTrend.js';
-import { META_KEY, listRecords, newestFirst } from './snapshot.js';
+import { META_KEY, listRecords, mapLimited, newestFirst } from './snapshot.js';
 import { KVFileIndex } from './fileIndex.js';
 
 export class KVAdapter {
@@ -18,12 +19,18 @@ export class KVAdapter {
     }
 
     type = 'kv';
+    storesChunkData = true;
     metadataLimit = 1024;
     deleteBatchSize = 20;
 
     // 未完成的分块保留一小时，供合并阶段重试。
     putUploadChunk(key, data, metadata) {
         return this.put(key, data, { metadata, expirationTtl: 3600 });
+    }
+
+    async deleteUploadChunks(keys) {
+        // 大批量删除会耗尽单次请求的 KV 操作额度，剩余分块由一小时的 TTL 回收。
+        await mapLimited(keys.slice(0, 500), key => this.delete(key));
     }
 
     async queryFiles(options = {}) {
@@ -114,6 +121,14 @@ export class KVAdapter {
         const files = result.more ? await listRecords(this) : result.index.files;
         const directories = new Set(files.map(file => file.metadata.Directory || extractDirectory(file.id)));
         return [...directories];
+    }
+
+    listPublicFiles(options) {
+        return listPublicFiles(this, options);
+    }
+
+    pickRandomFile(options) {
+        return pickRandomFile(this, options);
     }
 
     async listUploadIPs(start, count) {

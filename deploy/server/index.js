@@ -447,5 +447,6 @@ const { runMaintenanceJob } = await import(pathToFileURL(join(FUNCTIONS_DIR, 'ut
 startMaintenanceTimer({
     runMaintenanceJob,
     createEnv,
-    intervalMinutes: Number(process.env.EXPIRY_CLEANUP_INTERVAL_MINUTES ?? 10),
+    cronExpression: process.env.MAINTENANCE_CRON,
+    intervalMinutes: process.env.EXPIRY_CLEANUP_INTERVAL_MINUTES,
 });

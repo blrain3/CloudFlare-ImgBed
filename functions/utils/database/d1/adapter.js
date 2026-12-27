@@ -1,3 +1,4 @@
+import { listPublicFiles, pickRandomFile } from './publicFiles.js';
 import { D1Expiry } from './expiry.js';
 import { readNativeFiles, listNativeFilesByIP, listNativeUploadIPs } from './nativeFileQuery.js';
 import { getNativeFileInfo, getNativeDirectories, getNativeFileMeta } from './nativeFileStats.js';
@@ -24,11 +25,20 @@ export class D1Database {
     }
 
     type = 'd1';
+    storesChunkData = false;
     deleteBatchSize = 10;
 
     // 分块可能超过单行大小限制，文件表只记录上传状态。
     putUploadChunk(key, data, metadata) {
         return this.put(key, '', { metadata });
+    }
+
+    async deleteUploadChunks(keys) {
+        // 按完整键名批量删除，避免匹配到同前缀的文件或其他上传会话。
+        for (let i = 0; i < keys.length; i += 500) {
+            await this.#db.prepare('DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))')
+                .bind(JSON.stringify(keys.slice(i, i + 500))).run();
+        }
     }
 
     queryFiles(options) {
@@ -45,6 +55,14 @@ export class D1Database {
 
     listDirectories() {
         return getNativeDirectories(this.#db);
+    }
+
+    listPublicFiles(options) {
+        return listPublicFiles(this.#db, options);
+    }
+
+    pickRandomFile(options) {
+        return pickRandomFile(this.#db, options);
     }
 
     listUploadIPs(start, count) {

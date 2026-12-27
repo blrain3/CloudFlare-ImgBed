@@ -25,7 +25,7 @@ describe('native file statistics', () => {
             Label: 'adult', TgBotToken: 'hidden',
         }));
         await db.put('chunk_real.png', '', { metadata: {
-            TimeStamp: 2, FileSize: '2.125', Channel: 'S3', ChannelName: 'same',
+            TimeStamp: 2, FileSize: '2.13', FileSizeBytes: 2228224, Channel: 'S3', ChannelName: 'same',
             Label: 'adult', ListType: 'White',
         } });
         await db.put('last', '', { metadata: { TimeStamp: 3, FileSize: '1', S3SecretAccessKey: 'hidden' } });
@@ -75,15 +75,20 @@ describe('native file statistics', () => {
             getDatabase: () => db,
             getUploadConfig: () => Object.fromEntries(
                 ['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'].map(type => [type, {
-                    channels: [{ enabled: true, name: type === 'webdav' ? 'legacy' : 'shared', quota: { enabled, limitGB: 1 } }],
+                    channels: [
+                        { enabled: true, name: type === 'webdav' ? 'legacy' : 'shared', quota: { enabled, limitGB: 1 } },
+                        ...(type === 'huggingface' ? [{ enabled: true, name: 'bucket', storageType: 'bucket', quota: { enabled, limitGB: 1 } }] : []),
+                    ],
                 }])
             ),
             getIndexMeta: (_, { channels }) => {
-                assert.deepEqual(channels, ['CloudflareR2', 'S3', 'WebDAV']);
+                assert.deepEqual(channels, ['CloudflareR2', 'S3', 'HuggingFace', 'WebDAV']);
                 reads++;
                 return { success: true, channelStats: {
                     'CloudflareR2:shared': { usedMB: 1024 },
                     'S3:shared': { usedMB: 10 },
+                    'HuggingFace:shared': { usedMB: 1024 },
+                    'HuggingFace:bucket': { usedMB: 1024 },
                     legacy: { usedMB: 1024 },
                 } };
             },
@@ -96,5 +101,6 @@ describe('native file statistics', () => {
         assert.equal(channels.cfr2.channels.length, 0);
         assert.equal(channels.s3.channels.length, 1);
         assert.equal(channels.webdav.channels.length, 0);
+        assert.deepEqual(channels.huggingface.channels.map(c => c.name), ['shared']);
     });
 });
