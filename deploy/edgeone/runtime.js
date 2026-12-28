@@ -27,7 +27,7 @@ export function bindings(platformEnv) {
     return env;
 }
 
-export async function handleRequest(event, routes, dnsLookup) {
+export async function handleRequest(event, routes, { dnsLookup, parseUploadForm } = {}) {
     const pending = [];
     function waitUntil(task) {
         if (typeof event.waitUntil === 'function') return event.waitUntil(task);
@@ -43,7 +43,7 @@ export async function handleRequest(event, routes, dnsLookup) {
     }
     if (dnsLookup) env.DNS_LOOKUP = dnsLookup;
     try {
-        const data = { serverRuntime: 'edgeone', uploadLimits, imageResizing: false };
+        const data = { serverRuntime: 'edgeone', uploadLimits, imageResizing: false, parseUploadForm };
         const response = await dispatch(routes, clientRequest(event), env, data, waitUntil);
         return withProjectHeaders(response ?? new Response('Not Found', { status: 404 }));
     } catch (error) {
